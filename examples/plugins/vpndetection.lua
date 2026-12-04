@@ -4,12 +4,21 @@ local json = require("json")
 local log = require("gclog")
 
 local url_prefix = "https://api.vpndetection.io/"
+-- your VPNDetection API key, sent as X-Api-Key; a free one answers the VPN flag
+-- (https://vpndetection.io/terms, https://vpndetection.io/privacy)
+local key = ""
 -- refuse privacy relays (iCloud Private Relay and the like) too
 local block_relays = false
--- https://vpndetection.io/api, no API key needed
+-- https://vpndetection.io/api
 
 local function check_vpndetection(ip)
-	local resp, err = http.get(url_prefix .. ip)
+	local headers = {}
+	if(key ~= "") then
+		headers["X-Api-Key"] = key
+	end
+	local resp, err = http.get(url_prefix .. ip, {
+		headers = headers
+	})
 	if(err ~= nil) then
 		log.error_log(err):
 			Str("IP", ip):
@@ -25,6 +34,12 @@ local function check_vpndetection(ip)
 	end
 	local data = json.decode(resp.body)
 	if(data == nil) then
+		return nil
+	end
+	if(data["is_vpn"] == nil and data["is_tor"] ~= true) then
+		log.warn_log():
+			Str("IP", ip):
+			Msg("VPNDetection answered without the VPN flag, so the post was not checked; set key in vpndetection.lua")
 		return nil
 	end
 	if(data["is_vpn"] or data["is_tor"] or (block_relays and data["is_relay"])) then
