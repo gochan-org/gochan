@@ -100,9 +100,28 @@ func ResetFunctions() error {
 		return errors.New("functions file is empty")
 	}
 
-	// we have to use the underlying sql.DB because the wrapper assumes that the incoming query is a single line, single statement
-	if _, err = gcdb.db.Exec(string(ba)); err != nil {
-		return err
+	// divide the file into top level statements to be executed one by one. It's assumed that like reset_views.sql, this will be
+	// a series of 1 or more DROP FUNCTION IF EXISTS statements followed by a series of CREATE FUNCTION statements.
+	topLevelStmts := strings.Split(string(ba), "CREATE FUNCTION ")
+
+	for i, part := range topLevelStmts {
+		if i == 0 {
+			// DROP IF ... lines are assumed to be regular statements that can be executed as-is, one by one
+			stmts := strings.SplitSeq(part, ";")
+			for stmt := range stmts {
+				stmt = strings.TrimSpace(stmt)
+				if len(stmt) > 0 {
+					if _, err = gcdb.db.Exec(stmt); err != nil {
+						return err
+					}
+				}
+			}
+		} else {
+			part = "CREATE FUNCTION " + part
+			if _, err = gcdb.db.Exec(part); err != nil {
+				return err
+			}
+		}
 	}
 
 	_, err, recovered := events.TriggerEvent("db-functions-reset")
